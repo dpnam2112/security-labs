@@ -1,0 +1,172 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: app.py, security.py, crack.py
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+app.py
+crack.py
+security.py
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="app.py">
+from fastapi import FastAPI, HTTPException, Request, Query
+from urllib.parse import urlencode, parse_qsl
+from security import sha256_mac
+
+app = FastAPI(title="Length-Extension Lab (VULNERABLE)")
+
+def normalize_query(q: dict) -> str:
+    # Stable ordering, no spaces → makes reproducing signatures easier
+    return urlencode(sorted(q.items()), doseq=True, safe=":,._-")
+
+
+@app.get("/")
+def root():
+    return {"ok": True, "howto": "/gift, /transfer, /verify"}
+
+@app.get("/gift")
+def gift():
+    """
+    Returns a *legitimate* signed message that the attacker can observe
+    (e.g., from logs or a benign public endpoint).
+    """
+    msg = {"to": "bob", "amount": "10"}
+    body = normalize_query(msg).encode()
+    sig = sha256_mac(body)
+    return {"message": msg, "body": body.decode(), "sig": sig}
+
+@app.get("/verify")
+def verify(request: Request, sig: str = Query(..., description="hex sha256(secret||body)")):
+    """
+    Verifies any provided querystring (except 'sig' itself) with the naïve MAC.
+    This simulates a webhook/transfer validator.
+    """
+    q = dict(parse_qsl(str(request.url.query), keep_blank_values=True))
+    q.pop("sig", None)
+    body = normalize_query(q).encode()
+    print(body)
+    expected = sha256_mac(body)
+    if expected != sig:
+        raise HTTPException(401, "invalid signature")
+    return {"status": "ok", "verified_body": body.decode()}
+
+@app.get("/transfer")
+def transfer(sig: str, request: Request):
+    """
+    If signature passes, executes the transfer described by the query.
+    """
+    q = dict(parse_qsl(str(request.url.query), keep_blank_values=True))
+    q.pop("sig", None)
+    body = normalize_query(q).encode()
+    expected = sha256_mac(body)
+    if expected != sig:
+        raise HTTPException(401, "invalid signature for transfer")
+    return {"status": "executed", "to": q.get("to"), "amount": q.get("amount")}
+</file>
+
+<file path="crack.py">
+from settings import SECRET
+from security import sha256_mac
+import urllib.parse
+
+def forge_as_attacker(msg: bytes, X: bytes, secret_len: int):
+    """
+    Find a valid (message', sig') given a pair of (message, sig).
+    Assume that the system uses naive SHA256 MAC.
+    """
+    # padding is the most critical step
+    padding = find_padding(msg, secret_len)
+    new_msg = msg + padding + X
+
+    return {
+        "padding": padding,
+        "forged": new_msg,
+        "sig": sha256_mac(new_msg)
+    }
+
+def find_padding(msg: bytes, secret_len: int):
+    # length of the concatenation between secret and the original message
+    concat_len = _guess_concat_length(msg, secret_len)
+    padding = b"\x80"
+    padding = padding + ((56 - (concat_len + 1) % 64) % 64) * b"\x00"
+    padding = padding + (concat_len * 8).to_bytes(8, byteorder="big")
+    return padding
+
+
+def _guess_concat_length(msg: bytes, secret_len: int):
+    """
+    Try guessing the concatenation's length.
+    """
+    return len(msg) + secret_len
+
+def main():
+    q = {
+        "amount": 10,
+        "to": "bob"
+    }
+
+    # core components of the attack that the attacker tries to find/guess
+    original_msg = urllib.parse.urlencode(sorted(q.items()), doseq=True, safe=":,._-").encode()
+    added_bytes = b"malicious"
+    guessed_secret_len = len(SECRET) # assume that the guess is correct
+    result = forge_as_attacker(original_msg , added_bytes, guessed_secret_len)
+    print("forged message:", result["forged"])
+    print("url-encoded padding:", urllib.parse.quote_from_bytes(result["padding"]))
+    print("sig:", result["sig"])
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="security.py">
+import hashlib
+from settings import SECRET
+
+def sha256_mac(msg_bytes: bytes) -> str:
+    # VULNERABLE construction: sha256(secret || message)
+    return hashlib.sha256(SECRET + msg_bytes).hexdigest()
+</file>
+
+</files>

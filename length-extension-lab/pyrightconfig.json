@@ -1,0 +1,16 @@
+{
+    "venvPath": ".",
+    "venv": ".venv",
+    "include": [
+        "src"
+    ],
+    "exclude": [
+        "venv",
+        "**/.git",
+        "**/.mypy_cache",
+        "**/.pytest_cache",
+        "**/.ruff_cache"
+    ],
+    "pythonVersion": "3.12",
+    "typeCheckingMode": "basic"
+}
